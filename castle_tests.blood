@@ -1,0 +1,111 @@
+namespace morso
+
+priv fn arena() -> Game {
+    Game { hero: Pos { x: 2, y: 2 }, tiles: Vec.filled(299, Tile.Floor), hunters: [] }
+}
+
+test "walls and empty bites do not advance time" {
+    let g = arena()
+    g.tiles[49] = .Wall
+    act(mut g, .Walk(.East))
+    act(mut g, .Bite)
+    assert g.steps == 0
+    assert g.hero.x == 2
+}
+
+test "bite takes one adjacent hunter and caps blood at ten" {
+    let g = arena()
+    g.blood = 9
+    g.hunters = [Pos { x: 3, y: 2 }, Pos { x: 9, y: 2 }]
+    act(mut g, .Bite)
+    assert g.blood == 10
+    assert g.hunters.len() == 1
+    assert g.bites == 1
+}
+
+test "dash crosses thorns but stops at a key" {
+    let g = arena()
+    g.tiles[49] = .Thorns
+    g.tiles[50] = .Key
+    act(mut g, .Dash(.East))
+    assert g.hero.x == 4 && g.key
+    assert g.blood == 6 && g.steps == 1
+    assert g.tiles[50] == .Floor
+}
+
+test "last drop cannot pay for a dash" {
+    let g = arena()
+    g.blood = 1
+    act(mut g, .Dash(.West))
+    assert g.steps == 0 && g.blood == 1
+    g.tiles[47] = .Thorns
+    act(mut g, .Walk(.West))
+    assert g.status == .Dead
+    act(mut g, .Walk(.East))
+    assert g.hero.x == 1
+}
+
+test "hunters close in then strike on even turns" {
+    let g = arena()
+    g.hunters = [Pos { x: 4, y: 2 }]
+    for _ in 0..4 { act(mut g, .Wait) }
+    assert g.hunters[0].x == 3 && g.blood == 5
+}
+
+test "the gate needs the key and resets only the floor clock" {
+    let g = arena()
+    g.tiles[49] = .Gate
+    act(mut g, .Walk(.East))
+    assert g.level == 1 && g.steps == 0
+    g.key = true
+    g.steps = 44
+    act(mut g, .Walk(.East))
+    assert g.level == 2 && !g.key && g.steps == 0
+    assert g.total == 1 && g.blood == 7
+}
+
+test "reach the final gate before dawn" {
+    let g = arena()
+    g.level = 3
+    g.tiles[49] = .Gate
+    g.key = true
+    g.steps = limit(g.level) - 1
+    act(mut g, .Walk(.East))
+    assert g.status == .Won
+}
+
+test "dawn ends the run" {
+    let g = arena()
+    g.steps = limit(1) - 1
+    act(mut g, .Wait)
+    assert g.status == .Dawn
+}
+
+test "every floor has a reachable key and gate" (seed: u64) {
+    for level in 1..=3 {
+        let g = castle(seed, level)
+        let seen = Vec.filled(WIDTH * HEIGHT, false)
+        let queue: Vec<Pos> = [g.hero]
+        let cursor: u64 = 0
+        let keys: u64 = 0
+        let gates: u64 = 0
+        seen[index(g.hero)] = true
+        while cursor < queue.len() {
+            let p = queue[cursor]
+            cursor += 1
+            if g.tiles[index(p)] == .Key { keys += 1 }
+            if g.tiles[index(p)] == .Gate { gates += 1 }
+            for dir in [Direction.North, .South, .West, .East] {
+                let q = next_pos(p, dir)
+                let i = index(q)
+                if !seen[i] && g.tiles[i] != .Wall {
+                    seen[i] = true
+                    queue.push(q)
+                }
+            }
+        }
+        assert keys == 1 && gates == 1
+        assert g.tiles[index(g.hero)] == .Floor
+        assert g.hunters.len() == level + 2
+    }
+}

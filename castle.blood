@@ -1,0 +1,209 @@
+namespace morso
+
+priv const WIDTH: u64 = 23
+priv const HEIGHT: u64 = 13
+
+@derive(Copy, Eq)
+priv struct Pos { x: i64, y: i64 }
+
+@derive(Copy, Eq)
+priv enum Tile { Wall, Floor, Key, Gate, Thorns, Flask }
+
+@derive(Copy, Eq)
+priv enum Status { Playing, Won, Dead, Dawn }
+
+@derive(Copy)
+priv enum Direction { North, South, East, West }
+
+@derive(Copy)
+priv enum Action { Walk(Direction), Dash(Direction), Bite, Wait }
+
+priv struct Game {
+    hero: Pos
+    tiles: Vec<Tile>
+    hunters: Vec<Pos>
+    seed: u64 = 0
+    level: u64 = 1
+    blood: i64 = 7
+    steps: u64 = 0
+    total: u64 = 0
+    bites: u64 = 0
+    key: bool = false
+    status: Status = .Playing
+    message: str = "Trova la chiave e raggiungi il portone."
+}
+
+priv fn index(p: Pos) -> u64 { p.y.to_u64() * WIDTH + p.x.to_u64() }
+
+priv fn next_pos(p: Pos, d: Direction) -> Pos {
+    match d {
+        .North => Pos { y: p.y - 1, ..p },
+        .South => Pos { y: p.y + 1, ..p },
+        .West => Pos { x: p.x - 1, ..p },
+        .East => Pos { x: p.x + 1, ..p },
+    }
+}
+
+priv fn distance(p: Pos, q: Pos) -> i64 {
+    std.i64.abs(p.x - q.x) + std.i64.abs(p.y - q.y)
+}
+
+priv fn limit(level: u64) -> u64 { 52 - level * 4 }
+
+priv fn scatter(mut g: Game, mut rng: std.rand.Rng, tile: Tile) {
+    loop {
+        let p = Pos { x: rng.range_i64(1, 22), y: rng.range_i64(1, 12) }
+        if g.tiles[index(p)] == .Floor && distance(g.hero, p) > 3 && !g.hunters.contains(p) {
+            g.tiles[index(p)] = tile
+            return
+        }
+        continue()
+    }
+}
+
+priv fn castle(seed: u64, level: u64) -> Game {
+    let rng = std.rand.seeded(std.rand.splitmix_word(seed, level))
+    let g = Game {
+        seed, level, hero: Pos { x: 1, y: 11 },
+        tiles: Vec.filled(WIDTH * HEIGHT, Tile.Floor), hunters: [],
+    }
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            if x == 0 || y == 0 || x == WIDTH - 1 || y == HEIGHT - 1 || x == 7 || x == 15 || y == 6 {
+                g.tiles[y * WIDTH + x] = .Wall
+            }
+        }
+    }
+    for x in [7u64, 15u64] {
+        for y in [1u64, 7u64] {
+            g.tiles[(y + rng.below(5)) * WIDTH + x] = .Floor
+        }
+    }
+    for x in [1u64, 8u64, 16u64] {
+        g.tiles[6 * WIDTH + x + rng.below(6)] = .Floor
+    }
+    g.tiles[(1 + rng.below(3)) * WIDTH + 9 + rng.below(5)] = .Key
+    g.tiles[11 * WIDTH + 21] = .Gate
+    g.hunters.push(Pos { x: 5, y: 9 })
+    g.hunters.push(Pos { x: 12, y: 5 })
+    g.hunters.push(Pos { x: 18, y: 9 })
+    if level >= 2 { g.hunters.push(Pos { x: 4, y: 2 }) }
+    if level == 3 { g.hunters.push(Pos { x: 19, y: 3 }) }
+    for _ in 0..(level * 3) { scatter(mut g, mut rng, .Thorns) }
+    for _ in 0..2 { scatter(mut g, mut rng, .Flask) }
+    g
+}
+
+priv fn hunt(mut g: Game) {
+    for i in 0..g.hunters.len() {
+        let p = g.hunters[i]
+        let range = distance(p, g.hero)
+        if range == 1 {
+            g.blood -= 2
+            g.message = "Colpito da un cacciatore!  -2 sangue"
+        } else if range <= 6 {
+            for dir in [Direction.North, .South, .East, .West] {
+                let q = next_pos(p, dir)
+                if distance(q, g.hero) < range && g.tiles[index(q)] == .Floor && !g.hunters.contains(q) {
+                    g.hunters[i] = q
+                    break
+                }
+            }
+        }
+    }
+}
+
+priv fn advance(mut g: Game, dir: Direction, dash: bool) -> bool {
+    if dash && g.blood <= 1 {
+        g.message = "Ti serve piu' sangue per scattare."
+        return false
+    }
+    let start = g.hero
+    let count: u64 = if dash { 3 } else { 1 }
+    for _ in 0..count {
+        let p = next_pos(g.hero, dir)
+        let tile = g.tiles[index(p)]
+        if tile == .Wall { break }
+        if g.hunters.contains(p) {
+            g.message = "Cacciatore vicino. Premi B per mordere."
+            break
+        }
+        if tile == .Gate && !g.key {
+            g.message = "Portone chiuso. Cerca la chiave."
+            break
+        }
+        g.hero = p
+        if tile == .Key || tile == .Gate || tile == .Flask { break }
+    }
+    if g.hero == start { return false }
+    if dash {
+        g.blood -= 1
+        g.message = "Scatto nelle ombre.  -1 sangue"
+    }
+    let at = index(g.hero)
+    match g.tiles[at] {
+        .Key => {
+            g.key = true
+            g.tiles[at] = .Floor
+            g.message = "Chiave rubata! Corri al portone."
+        },
+        .Flask => {
+            g.blood = std.num.min(10, g.blood + 3)
+            g.tiles[at] = .Floor
+            g.message = "Fiala di sangue.  +3"
+        },
+        .Thorns if !dash => {
+            g.blood -= 2
+            g.message = "Spine d'argento!  -2 sangue"
+        },
+        _ => {},
+    }
+    true
+}
+
+priv fn bite(mut g: Game) -> bool {
+    for i in 0..g.hunters.len() {
+        if distance(g.hunters[i], g.hero) == 1 {
+            let _ = g.hunters.swap_remove(i) catch { NotFound {} => return false }
+            g.bites += 1
+            g.blood = std.num.min(10, g.blood + 2)
+            g.message = "Morso! Un cacciatore in meno.  +2 sangue"
+            return true
+        }
+    }
+    g.message = "Avvicinati a un cacciatore per mordere."
+    false
+}
+
+priv fn act(mut g: Game, action: Action) {
+    if g.status != .Playing { return }
+    g.message = ""
+    let spent = match action {
+        .Walk(dir) => advance(mut g, dir, false),
+        .Dash(dir) => advance(mut g, dir, true),
+        .Bite => bite(mut g),
+        .Wait => true,
+    }
+    if !spent { return }
+    g.total += 1
+    g.steps += 1
+    if g.tiles[index(g.hero)] == .Gate {
+        if g.level == 3 {
+            g.status = .Won
+        } else {
+            let next = castle(g.seed, g.level + 1)
+            next.total = g.total
+            next.bites = g.bites
+            next.blood = g.blood
+            g = move next
+        }
+        return
+    }
+    if g.steps % 2 == 0 && g.blood > 0 { hunt(mut g) }
+    if g.blood <= 0 {
+        g.blood = 0
+        g.status = .Dead
+    } else if g.steps >= limit(g.level) {
+        g.status = .Dawn
+    }
+}
