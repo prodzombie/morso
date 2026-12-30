@@ -1,0 +1,147 @@
+namespace morso
+
+priv const RED: str = "\x1b[38;5;203m"
+priv const GOLD: str = "\x1b[38;5;222m"
+priv const ICE: str = "\x1b[38;5;116m"
+priv const PALE: str = "\x1b[38;5;253m"
+priv const DIM: str = "\x1b[38;5;103m"
+priv const BASE: str = "\x1b[48;5;234m"
+
+priv fn banner(run: Run) -> str {
+    match run.game.status {
+        .Won => "LIBERO  /  Hai spezzato il sigillo.",
+        .Dawn => "ALBA  /  La luce ti ha raggiunto.",
+        .Dead => "CENERE  /  Il tuo sangue si e' esaurito.",
+        .Playing => "MORSO   /   Tre piani prima dell'alba",
+    }
+}
+
+priv fn cover(run: Run, row: u64) -> str {
+    let g = run.game
+    let ended = g.status != .Playing
+    match row {
+        0 => "$DIM                     ·      ✦",
+        1 => "$GOLD                 ▄████▄          $DIM·",
+        2 => "$GOLD        $DIM✦       $GOLD████████",
+        3 => "$DIM           ▟▙   $GOLD██$DIM▟▙$GOLD████     $DIM▟▙",
+        4 => "$DIM       ▟▙  ██ ▄▄█▛██▜█▄▄  ▟▙ ██   ▟▙",
+        5 => "$DIM     ▄▄███▛███▌▐██$RED▪$DIM██▌▐███▛█████▄▄██▄▄",
+        6 => "$DIM   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+        8 => "$RED   ${banner(run)}",
+        10 if ended => "$PALE   Piano ${g.level}    Turni ${g.total}    Morsi ${g.bites}",
+        12 if ended => "$DIM   Castello n. ${g.seed}",
+        15 if ended => "$GOLD   [r] Riprova       [n] Nuovo castello",
+        17 if ended => "$DIM   [q] Esci",
+        _ if ended => "",
+        10 => "$PALE   Sei $ICE@$PALE. Prendi la chiave $GOLD◆$PALE e cerca $GOLD≫$PALE.",
+        11 => "$PALE   Ogni piano ha la sua alba. Fai presto.",
+        13 => "$ICE   ← ↓ ↑ →  $PALE Muoviti   $DIM h j k l",
+        14 => "$ICE   b         $PALE Mordi un vicino $RED†$PALE   +2",
+        15 => "$ICE   d + tasto $PALE Scatta sulle spine  -1",
+        16 => "$ICE   ?         $PALE Guida e pausa",
+        18 => "$GOLD   [Invio] Entra nel castello    $DIM[q] Esci",
+        _ => "",
+    }
+}
+
+priv fn help_line(row: u64) -> str {
+    match row {
+        0 => "$RED  MORSO   $DIM/   LA NOTTE E' FERMA",
+        2 => "$GOLD  ◆  ${PALE}Prendi la chiave di ogni piano.",
+        3 => "$GOLD  ≫  ${PALE}Entra nel portone prima dell'alba.",
+        4 => "$DIM     Al terzo portone sarai libero.",
+        6 => "$RED  †  ${PALE}I cacciatori agiscono ogni 2 turni.",
+        7 => "$PALE     Se vicini colpiscono per 2 sangue.",
+        8 => "$PALE     Mordili da una casella adiacente",
+        9 => "$PALE     con $ICE b$PALE per recuperare 2 sangue.",
+        11 => "$RED  ▲  ${PALE}Spine: -2. Con $ICE d ${PALE}e una direzione",
+        12 => "$PALE     scatti di 3 caselle al costo di 1.",
+        13 => "$PALE     Premi ancora $ICE d ${PALE}per annullare.",
+        14 => "$RED  +  ${PALE}Fiala: +3 sangue, massimo 10.",
+        16 => "$ICE  .  ${PALE}Attendi un turno. $ICE q ${PALE}Esci.",
+        18 => "$GOLD  [?] Torna alla partita",
+        _ => "",
+    }
+}
+
+priv fn cell(g: Game, p: Pos) -> str {
+    if p == g.hero { return "\x1b[48;5;24m\x1b[38;5;159m@ $BASE" }
+    if g.hunters.contains(p) { return "\x1b[48;5;52m${RED}† $BASE" }
+    match g.tiles[index(p)] {
+        .Wall => "\x1b[48;5;60m\x1b[38;5;61m▀▀$BASE",
+        .Floor => "\x1b[38;5;238m· ",
+        .Gate => if g.key { "$GOLD≫ " } else { "$DIM≫ " },
+        .Key => "$GOLD◆ ",
+        .Flask => "$RED+ ",
+        .Thorns => "\x1b[38;5;167m▲ ",
+    }
+}
+
+priv fn legend(g: Game, y: u64) -> str {
+    match y {
+        0 => "$DIM   ── OBIETTIVO ─────",
+        1 => if g.key { "$GOLD   ≫  Al portone!" } else { "$GOLD   ◆  Ruba la chiave" },
+        3 => "$DIM   ── CASTELLO ──────",
+        4 => "$ICE   @  ${PALE}Vampiro",
+        5 => "$RED   †  ${PALE}Cacciatore   -2",
+        6 => "$RED   ▲  ${PALE}Spine        -2",
+        7 => "$RED   +  ${PALE}Fiala        +3",
+        8 => "$GOLD   ≫  ${PALE}Portone",
+        10 => "$DIM   ── CACCIA ────────",
+        11 => if g.steps % 2 == 1 { "$RED   Agiscono ora!" } else { "$PALE   Tra 2 turni" },
+        12 => "$DIM   Morsi  ${g.bites}",
+        _ => "",
+    }
+}
+
+priv fn board(run: Run, row: u64, wide: bool) -> str {
+    let g = run.game
+    if row == 0 {
+        let room = match g.level { 1 => "Cripta", 2 => "Chiostro", _ => "Torre" }
+        return "$RED MORSO   $PALE${g.level}/3  $room     $DIM N. ${g.seed}"
+    }
+    if row == 1 {
+        let n = g.blood.to_u64()
+        let bar = std.text.repeat("▰", n)
+        let empty = std.text.repeat("▱", 10 - n)
+        let key = if g.key { "$GOLD◆" } else { "$DIM◇" }
+        let time = limit(g.level) - g.steps
+        let color = if time <= 10 { RED } else { GOLD }
+        return "$PALE Sangue $RED$bar$DIM$empty  $PALE$n   $key  $color Alba: $time"
+    }
+    if row >= 3 && row <= 15 {
+        let y = row - 3
+        let line = ""
+        for x in 0..WIDTH {
+            line.push(cell(g, Pos { x: x.to_i64(), y: y.to_i64() }))
+        }
+        if wide { line.push(legend(g, y)) }
+        return line
+    }
+    if row == 16 {
+        if run.dash { return "$ICE Scatto pronto. Direzione o $GOLD[d]$ICE annulla." }
+        if !g.message.is_empty() { return "$GOLD ${g.message}" }
+        if g.steps % 2 == 1 { return "$RED I cacciatori agiranno al prossimo turno." }
+        return "$DIM Le ombre ti proteggono."
+    }
+    if row == 18 { return "$ICE hjkl ${PALE}Muovi  $ICE b ${PALE}Mordi  $ICE d ${PALE}Scatta  $ICE ? ${PALE}Guida" }
+    if row == 19 { return "$DIM Frecce per muovere   . Attendi   q Esci" }
+    ""
+}
+
+priv fn frame(run: Run, cols: u64, rows: u64) -> str {
+    if cols < 48 || rows < 20 {
+        return "\x1b[2J\x1b[HMin. 48 x 20.  q: esci"
+    }
+    let playing = run.page == .Board && run.game.status == .Playing
+    let wide = playing && cols >= 72
+    let width: u64 = if wide { 70 } else { 46 }
+    let x = (cols - width) / 2 + 1
+    let y = (rows - 20) / 2 + 1
+    let out = "$BASE\x1b[2J"
+    for row in 0..20 {
+        let line = if playing { board(run, row, wide) } else if run.page == .Help { help_line(row) } else { cover(run, row) }
+        out.push("\x1b[${row + y};${x}H$line")
+    }
+    out
+}

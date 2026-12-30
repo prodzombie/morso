@@ -1,0 +1,106 @@
+namespace morso
+
+@derive(Copy, Eq)
+priv enum Page { Intro, Board, Help }
+
+priv struct Run {
+    game: Game
+    page: Page = .Intro
+    dash: bool = false
+    escape: u8 = 0
+    quit: bool = false
+}
+
+priv fn start(seed: u64) -> Run { Run { game: castle(seed, 1) } }
+
+priv fn press(mut run: Run, raw: u8) {
+    if raw == 3 || raw == 4 || raw == 'q' || raw == 'Q' {
+        run.quit = true
+        return
+    }
+    if raw == 27 {
+        run.escape = 1
+        return
+    }
+    if run.escape == 1 && (raw == '[' || raw == 'O') {
+        run.escape = 2
+        return
+    }
+    let arrow = run.escape == 2
+    if arrow && raw < 64 { return }
+    run.escape = 0
+    let key = if arrow { raw } else { std.text.ascii_lower(raw) }
+    if run.page == .Intro {
+        if key == 13 || key == 10 || key == ' ' { run.page = .Board }
+        return
+    }
+    if run.game.status != .Playing {
+        if key == 'r' || key == 'n' {
+            let seed = if key == 'r' { run.game.seed } else { (run.game.seed + 1) % 100000 }
+            run.game = castle(seed, 1)
+            run.dash = false
+        }
+        return
+    }
+    if key == '?' || (run.page == .Help && key == 13) {
+        run.page = if run.page == .Help { Page.Board } else { Page.Help }
+        return
+    }
+    if run.page == .Help { return }
+    if key == 'd' {
+        run.dash = !run.dash
+        return
+    }
+    if key == 'b' {
+        act(mut run.game, .Bite)
+    } else if key == '.' {
+        act(mut run.game, .Wait)
+    } else {
+        let dir = match key {
+            'h' | 'D' => Direction.West,
+            'j' | 'B' => Direction.South,
+            'k' | 'A' => Direction.North,
+            'l' | 'C' => Direction.East,
+            _ => return,
+        }
+        let action = if run.dash { Action.Dash(dir) } else { Action.Walk(dir) }
+        act(mut run.game, action)
+    }
+    run.dash = false
+}
+
+priv fn play(seed: u64) needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError } {
+    let fd = std.os.from_raw(0)
+    defer { let _ = std.os.into_raw(move fd) }
+    let old = std.sys.Tty.raw_mode(fd)?
+    defer std.sys.Tty.restore(fd, old)?
+    defer std.sys.Stdio.write_out("\x1b[0m\x1b[?25h\x1b[?1049l")?
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l")?
+    let run = start(seed)
+    let input = std.bytes.Bytes.new()
+    while !run.quit {
+        let size = std.sys.Tty.winsize(fd)?
+        std.sys.Stdio.write_out(frame(run, size.cols.to_u64(), size.rows.to_u64()))?
+        input.clear()
+        if std.sys.Stdio.read_in(mut input)? == 0 { break }
+        for key in input.view_of() {
+            press(mut run, key)
+            if run.quit { break }
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Tty, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let seed = std.sys.Clock.now() % 100000
+    if args.len() == 2 && args[0] == "--seed" {
+        seed = std.num.parse_u64(args[1]) ?? 100000
+    } else if args.len() > 0 {
+        seed = 100000
+    }
+    if seed >= 100000 || !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+        std.sys.Stdio.write_out("MORSO  /  Avvia in un terminale: blood run [-- --seed 0..99999]\n")?
+        return
+    }
+    play(seed)?
+}

@@ -1,0 +1,65 @@
+namespace morso
+
+test "dash and arrows work even if the terminal splits a key" {
+    let run = start(42)
+    press(mut run, 13)
+    press(mut run, 'd')
+    press(mut run, 27)
+    press(mut run, '[')
+    press(mut run, 'C')
+    assert run.game.hero.x == 4 && run.game.blood == 6
+    assert !run.dash && run.game.total == 1
+}
+
+test "help pauses the floor and restart repeats the castle" {
+    let run = start(123)
+    press(mut run, 13)
+    press(mut run, '?')
+    press(mut run, 'l')
+    assert run.game.total == 0
+    press(mut run, '?')
+    press(mut run, 'l')
+    assert run.game.hero.x == 2
+    run.game.status = .Dead
+    press(mut run, 'r')
+    assert run.game.hero.x == 1 && run.game.status == .Playing
+    assert run.game.seed == 123 && run.game.total == 0
+    press(mut run, 'q')
+    assert run.quit
+}
+
+test "render every screen without a terminal" {
+    let run = start(77)
+    assert frame(run, 80, 24).contains("MORSO")
+    press(mut run, 13)
+    assert frame(run, 80, 24).contains("Cripta")
+    assert frame(run, 52, 22).contains("Sangue")
+    assert frame(run, 20, 10).contains("48")
+    run.game.status = .Won
+    assert frame(run, 80, 24).contains("LIBERO")
+}
+
+test "the three gates of castle 42 can be reached in one run" {
+    let run = start(42)
+    press(mut run, 13)
+    for route in [
+        "lldkdkdkjdlllkllllllbjdjjjdlllblllljjj",
+        "lldkkdkkbdljjlllbdkkjllllllljjjjjlbllljjjjl",
+        "dkdkdklblbllldldlklljjldlblldjjjblljjj",
+    ] {
+        for i in 0..route.len() { press(mut run, route.byte(i)) }
+    }
+    assert run.game.status == .Won
+    assert run.game.total == 99 && run.game.bites == 8
+}
+
+test "uppercase commands do not collide with arrow key codes" {
+    let run = start(42)
+    press(mut run, 13)
+    press(mut run, 'D')
+    assert run.dash
+    press(mut run, 27)
+    press(mut run, '[')
+    press(mut run, 'A')
+    assert run.game.hero.y == 8
+}
