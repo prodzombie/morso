@@ -53,6 +53,8 @@ priv fn press(mut run: Run, raw: u8) {
     }
     if key == 'b' {
         act(mut run.game, .Bite)
+    } else if key == 'p' {
+        act(mut run.game, .Pact)
     } else if key == '.' {
         act(mut run.game, .Wait)
     } else {

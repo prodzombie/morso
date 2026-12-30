@@ -16,7 +16,7 @@ priv enum Status { Playing, Won, Dead, Dawn }
 priv enum Direction { North, South, East, West }
 
 @derive(Copy)
-priv enum Action { Walk(Direction), Dash(Direction), Bite, Wait }
+priv enum Action { Walk(Direction), Dash(Direction), Bite, Wait, Pact }
 
 priv struct Game {
     hero: Pos
@@ -29,6 +29,7 @@ priv struct Game {
     total: u64 = 0
     bites: u64 = 0
     key: bool = false
+    pact: bool = false
     status: Status = .Playing
     message: str = "Trova la chiave e raggiungi il portone."
 }
@@ -49,6 +50,11 @@ priv fn distance(p: Pos, q: Pos) -> i64 {
 }
 
 priv fn limit(level: u64) -> u64 { 52 - level * 4 }
+
+priv fn remaining(g: Game) -> u64 {
+    let extra: u64 = if g.pact { 6 } else { 0 }
+    limit(g.level) + extra - g.steps
+}
 
 priv fn scatter(mut g: Game, mut rng: std.rand.Rng, tile: Tile) {
     loop {
@@ -115,7 +121,7 @@ priv fn hunt(mut g: Game) {
 
 priv fn advance(mut g: Game, dir: Direction, dash: bool) -> bool {
     if dash && g.blood <= 1 {
-        g.message = "Ti serve piu' sangue per scattare."
+        g.message = "Ti serve più sangue per scattare."
         return false
     }
     let start = g.hero
@@ -183,6 +189,18 @@ priv fn act(mut g: Game, action: Action) {
         .Dash(dir) => advance(mut g, dir, true),
         .Bite => bite(mut g),
         .Wait => true,
+        .Pact => {
+            if g.pact {
+                g.message = "Hai già stretto un patto su questo piano."
+            } else if g.blood <= 2 {
+                g.message = "Servono almeno 3 gocce per il patto."
+            } else {
+                g.blood -= 2
+                g.pact = true
+                g.message = "Patto di mezzanotte.  -2 sangue  +6 turni"
+            }
+            false
+        },
     }
     if !spent { return }
     g.total += 1
@@ -203,7 +221,7 @@ priv fn act(mut g: Game, action: Action) {
     if g.blood <= 0 {
         g.blood = 0
         g.status = .Dead
-    } else if g.steps >= limit(g.level) {
+    } else if remaining(g) == 0 {
         g.status = .Dawn
     }
 }

@@ -11,7 +11,7 @@ priv fn banner(run: Run) -> str {
     match run.game.status {
         .Won => "LIBERO  /  Hai spezzato il sigillo.",
         .Dawn => "ALBA  /  La luce ti ha raggiunto.",
-        .Dead => "CENERE  /  Il tuo sangue si e' esaurito.",
+        .Dead => "CENERE  /  Il tuo sangue si è esaurito.",
         .Playing => "MORSO   /   Tre piani prima dell'alba",
     }
 }
@@ -46,7 +46,7 @@ priv fn cover(run: Run, row: u64) -> str {
 
 priv fn help_line(row: u64) -> str {
     match row {
-        0 => "$RED  MORSO   $DIM/   LA NOTTE E' FERMA",
+        0 => "$RED  MORSO   $DIM/   LA NOTTE È FERMA",
         2 => "$GOLD  ◆  ${PALE}Prendi la chiave di ogni piano.",
         3 => "$GOLD  ≫  ${PALE}Entra nel portone prima dell'alba.",
         4 => "$DIM     Al terzo portone sarai libero.",
@@ -58,7 +58,8 @@ priv fn help_line(row: u64) -> str {
         12 => "$PALE     scatti di 3 caselle al costo di 1.",
         13 => "$PALE     Premi ancora $ICE d ${PALE}per annullare.",
         14 => "$RED  +  ${PALE}Fiala: +3 sangue, massimo 10.",
-        16 => "$ICE  .  ${PALE}Attendi un turno. $ICE q ${PALE}Esci.",
+        16 => "$ICE  p  ${PALE}Patto: -2 sangue per 6 turni extra.",
+        17 => "$DIM     Una sola volta per piano.",
         18 => "$GOLD  [?] Torna alla partita",
         _ => "",
     }
@@ -81,6 +82,7 @@ priv fn legend(g: Game, y: u64) -> str {
     match y {
         0 => "$DIM   ── OBIETTIVO ─────",
         1 => if g.key { "$GOLD   ≫  Al portone!" } else { "$GOLD   ◆  Ruba la chiave" },
+        2 if !g.pact => "$DIM   p  Patto +6 turni",
         3 => "$DIM   ── CASTELLO ──────",
         4 => "$ICE   @  ${PALE}Vampiro",
         5 => "$RED   †  ${PALE}Cacciatore   -2",
@@ -105,7 +107,7 @@ priv fn board(run: Run, row: u64, wide: bool) -> str {
         let bar = std.text.repeat("▰", n)
         let empty = std.text.repeat("▱", 10 - n)
         let key = if g.key { "$GOLD◆" } else { "$DIM◇" }
-        let time = limit(g.level) - g.steps
+        let time = remaining(g)
         let color = if time <= 10 { RED } else { GOLD }
         return "$PALE Sangue $RED$bar$DIM$empty  $PALE$n   $key  $color Alba: $time"
     }
@@ -125,7 +127,7 @@ priv fn board(run: Run, row: u64, wide: bool) -> str {
         return "$DIM Le ombre ti proteggono."
     }
     if row == 18 { return "$ICE hjkl ${PALE}Muovi  $ICE b ${PALE}Mordi  $ICE d ${PALE}Scatta  $ICE ? ${PALE}Guida" }
-    if row == 19 { return "$DIM Frecce per muovere   . Attendi   q Esci" }
+    if row == 19 { return "$DIM Frecce   . Attendi   p Patto   q Esci" }
     ""
 }
 

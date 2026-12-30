@@ -109,3 +109,25 @@ test "every floor has a reachable key and gate" (seed: u64) {
         assert g.hunters.len() == level + 2
     }
 }
+
+test "the pact buys six turns once per floor without moving hunters" {
+    let g = arena()
+    g.steps = limit(g.level) - 1
+    act(mut g, .Pact)
+    assert remaining(g) == 7 && g.blood == 5 && g.total == 0
+    act(mut g, .Pact)
+    assert remaining(g) == 7 && g.blood == 5
+    for _ in 0..6 { act(mut g, .Wait) }
+    assert g.status == .Playing && remaining(g) == 1
+    g.key = true
+    g.tiles[49] = .Gate
+    act(mut g, .Walk(.East))
+    assert !g.pact && remaining(g) == limit(2)
+}
+
+test "a pact must leave at least one drop" {
+    let g = arena()
+    g.blood = 2
+    act(mut g, .Pact)
+    assert !g.pact && g.blood == 2
+}
